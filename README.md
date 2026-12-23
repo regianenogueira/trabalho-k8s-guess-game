@@ -45,8 +45,8 @@ Imagens publicadas no Docker Hub (não é preciso construir nada):
 Clone o repositório e entre na pasta:
 
 ```bash
-git clone <URL-deste-repositorio>
-cd <pasta-do-repositorio>
+git clone https://github.com/regianenogueira/trabalho-k8s-guess-game.git
+cd trabalho-k8s-guess-game
 ```
 
 Crie o cluster, ligando a porta 8080 da máquina à porta 30080 do nó:
