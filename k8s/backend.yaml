@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: guess-game
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      # Espera o banco e cria o registro usado pelas probes
+      initContainers:
+        - name: init-db
+          image: postgres:16
+          envFrom:
+            - secretRef:
+                name: postgres-secret
+          command:
+            - sh
+            - -c
+            - |
+              export PGPASSWORD="$POSTGRES_PASSWORD"
+              until psql -h db -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 \
+                -c "CREATE TABLE IF NOT EXISTS game (game_id TEXT PRIMARY KEY, password TEXT, attempts INTEGER)" \
+                -c "INSERT INTO game VALUES ('healthcheck', 'b2s=', 0) ON CONFLICT DO NOTHING"
+              do echo "aguardando o banco"; sleep 2; done
+      containers:
+        - name: backend
+          image: regianelopes/guess-backend:1.0
+          ports:
+            - containerPort: 5000
+          env:
+            - name: FLASK_DB_TYPE
+              value: postgres
+            - name: FLASK_DB_HOST
+              value: db
+            - name: FLASK_DB_NAME
+              valueFrom: {secretKeyRef: {name: postgres-secret, key: POSTGRES_DB}}
+            - name: FLASK_DB_USER
+              valueFrom: {secretKeyRef: {name: postgres-secret, key: POSTGRES_USER}}
+            - name: FLASK_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: postgres-secret, key: POSTGRES_PASSWORD}}
+          # As probes consultam o banco: o backend abre uma única conexão na
+          # inicialização e, se o Postgres reiniciar, precisa ser reiniciado.
+          readinessProbe:
+            exec:
+              command: &dbcheck
+                - python
+                - -c
+                - |
+                  import urllib.request as u
+                  u.urlopen(u.Request("http://localhost:5000/guess/healthcheck",
+                      data=b'{"guess":"ok"}', headers={"Content-Type": "application/json"}), timeout=3)
+            initialDelaySeconds: 3
+            periodSeconds: 5
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: *dbcheck
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits:   {cpu: 500m, memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: guess-game
+spec:
+  selector:
+    app: backend
+  ports:
+    - port: 5000
+      targetPort: 5000

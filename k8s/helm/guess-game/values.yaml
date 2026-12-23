@@ -1,0 +1,22 @@
+backend:
+  image: regianelopes/guess-backend
+  tag: "1.0"
+  hpa:
+    minReplicas: 2
+    maxReplicas: 6
+    cpuUtilization: 50
+
+frontend:
+  image: regianelopes/guess-frontend
+  tag: "1.0"
+  replicas: 1
+  nodePort: 30080
+
+postgres:
+  image: postgres
+  tag: "16"
+  storage: 1Gi
+  database: guess
+  user: guess
+  # Senha de exemplo para laboratório; troque com --set postgres.password=...
+  password: troque_esta_senha_123
