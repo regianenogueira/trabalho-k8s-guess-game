@@ -4,15 +4,7 @@ Trabalho prático da Unidade 2: o jogo de adivinhação ([fams/guess_game](https
 
 ## Arquitetura
 
-```
-navegador → localhost:8080 → Service frontend (NodePort 30080)
-                               └─ NGINX: arquivos do React
-                                  e proxy de /create, /guess e /health
-                                    └─ Service backend (ClusterIP :5000)
-                                         └─ Flask, de 2 a 6 pods (HPA)
-                                              └─ Service db (ClusterIP :5432)
-                                                   └─ PostgreSQL (StatefulSet + PVC)
-```
+![Arquitetura do Guess Game no k3d](docs/arquitetura.png)
 
 ## Componentes instalados
 
