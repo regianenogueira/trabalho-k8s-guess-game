@@ -3,7 +3,7 @@ backend:
   tag: "1.0"
   hpa:
     minReplicas: 2
-    maxReplicas: 6
+    maxReplicas: 4
     cpuUtilization: 50
 
 frontend:

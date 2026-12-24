@@ -43,26 +43,31 @@ spec:
               valueFrom: {secretKeyRef: {name: postgres-secret, key: POSTGRES_USER}}
             - name: FLASK_DB_PASSWORD
               valueFrom: {secretKeyRef: {name: postgres-secret, key: POSTGRES_PASSWORD}}
-          # As probes consultam o banco: o backend abre uma única conexão na
-          # inicialização e, se o Postgres reiniciar, precisa ser reiniciado.
+          # Dá até 5 minutos para iniciar em máquinas lentas
+          startupProbe:
+            httpGet: {path: /health, port: 5000}
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
           readinessProbe:
+            httpGet: {path: /health, port: 5000}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          # A liveness consulta o banco: o backend abre uma única conexão na
+          # inicialização e, se o Postgres reiniciar, precisa ser reiniciado.
+          # É espaçada porque cada execução abre um processo no contêiner.
+          livenessProbe:
             exec:
-              command: &dbcheck
+              command:
                 - python
                 - -c
                 - |
                   import urllib.request as u
                   u.urlopen(u.Request("http://localhost:5000/guess/healthcheck",
-                      data=b'{"guess":"ok"}', headers={"Content-Type": "application/json"}), timeout=3)
-            initialDelaySeconds: 3
-            periodSeconds: 5
-            timeoutSeconds: 5
-          livenessProbe:
-            exec:
-              command: *dbcheck
-            initialDelaySeconds: 15
-            periodSeconds: 10
-            timeoutSeconds: 5
+                      data=b'{"guess":"ok"}', headers={"Content-Type": "application/json"}), timeout=8)
+            periodSeconds: 30
+            timeoutSeconds: 15
+            failureThreshold: 3
           resources:
             requests: {cpu: 100m, memory: 128Mi}
             limits:   {cpu: 500m, memory: 256Mi}

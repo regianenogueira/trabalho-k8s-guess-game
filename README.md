@@ -14,7 +14,7 @@ Trabalho prático da Unidade 2: o jogo de adivinhação ([fams/guess_game](https
 | `frontend` | Deployment (1 pod) e Service NodePort | `frontend.yaml` | NGINX que serve o React e faz o proxy reverso |
 | `nginx-conf` | ConfigMap | `nginx-configmap.yaml` | Configuração do NGINX |
 | `backend` | Deployment (2 pods) e Service ClusterIP | `backend.yaml` | API em Python/Flask; o Service balanceia as conexões entre os pods |
-| `backend-hpa` | HorizontalPodAutoscaler | `hpa.yaml` | Escala o backend de 2 a 6 pods, com alvo de 50% de CPU |
+| `backend-hpa` | HorizontalPodAutoscaler | `hpa.yaml` | Escala o backend de 2 a 4 pods, com alvo de 50% de CPU |
 | `postgres` | StatefulSet e Service `db` | `postgres.yaml` | Banco de dados |
 | `pgdata-postgres-0` | PersistentVolumeClaim (1 Gi) | `postgres.yaml` | Mantém os dados quando o pod do banco é recriado |
 | `postgres-secret` | Secret | `secret.yaml` | Nome do banco, usuário e senha |
@@ -49,23 +49,25 @@ k3d cluster create guess -p "8080:30080@server:0" --wait
 
 Depois escolha **uma** das opções.
 
+Na primeira instalação as imagens são baixadas da internet. Em máquinas virtuais isso pode levar mais de 10 minutos; se o comando de espera expirar, acompanhe com `kubectl -n guess-game get pods`.
+
 ### Opção A: manifestos (kubectl)
 
 ```bash
 kubectl apply -f k8s/
-kubectl -n guess-game rollout status deploy/backend --timeout=300s
-kubectl -n guess-game rollout status deploy/frontend --timeout=300s
+kubectl -n guess-game rollout status deploy/backend --timeout=900s
+kubectl -n guess-game rollout status deploy/frontend --timeout=900s
 ```
 
 ### Opção B: Helm Chart
 
 ```bash
-helm install guess-game k8s/helm/guess-game -n guess-game --create-namespace --wait --timeout 5m
+helm install guess-game k8s/helm/guess-game -n guess-game --create-namespace --wait --timeout 15m
 ```
 
 Não use as duas opções no mesmo cluster: os recursos têm os mesmos nomes. Para trocar, apague antes com `kubectl delete namespace guess-game`.
 
-Para mudar valores, use `--set`, por exemplo `--set postgres.password=outra-senha` ou `--set backend.hpa.maxReplicas=8`. Todos estão em `k8s/helm/guess-game/values.yaml`.
+Para mudar valores, use `--set`, por exemplo `--set postgres.password=outra-senha` ou `--set backend.hpa.maxReplicas=6`. Todos estão em `k8s/helm/guess-game/values.yaml`.
 
 ## Acesso
 
@@ -96,7 +98,7 @@ O esperado é um pod de frontend, dois de backend e um de Postgres, todos `Runni
 Gere carga dentro do cluster:
 
 ```bash
-kubectl -n guess-game run load --image=busybox:1.36 --restart=Never -- /bin/sh -c 'for i in 1 2 3 4 5 6 7 8; do while true; do wget -q -O /dev/null http://backend:5000/health; done & done; wait'
+kubectl -n guess-game run load --image=busybox:1.36 --restart=Never -- /bin/sh -c 'for i in 1 2; do while true; do wget -q -O /dev/null http://backend:5000/health; done & done; wait'
 ```
 
 Acompanhe (Ctrl+C para sair):
@@ -105,7 +107,7 @@ Acompanhe (Ctrl+C para sair):
 kubectl -n guess-game get hpa backend-hpa --watch
 ```
 
-Em um ou dois minutos o backend passa de 2 para até 6 pods. Para encerrar a carga:
+Em um ou dois minutos o backend passa de 2 para até 4 pods. Para encerrar a carga:
 
 ```bash
 kubectl -n guess-game delete pod load
@@ -118,7 +120,8 @@ A redução para 2 pods leva cerca de 5 minutos, que é a janela de estabilizaç
 - **Queda de um pod:** o Deployment (ou StatefulSet) cria outro. Teste com `kubectl -n guess-game delete pod postgres-0`.
 - **Persistência:** os jogos continuam existindo depois que o pod do banco é recriado, porque os dados estão no PVC.
 - **Subida ordenada:** o `initContainer` do backend espera o banco responder antes de iniciar a aplicação.
-- **Reconexão:** a aplicação abre uma única conexão com o banco na inicialização e não reconecta. Por isso as probes do backend fazem uma consulta real (no registro `healthcheck`, criado pelo `initContainer`). Se o Postgres reiniciar, o Kubernetes reinicia os backends, e o jogo volta em cerca de 1 minuto. Nesse intervalo podem aparecer erros 500 ou 502.
+- **Reconexão:** a aplicação abre uma única conexão com o banco na inicialização e não reconecta. Por isso a liveness probe do backend faz uma consulta real a cada 30 s (no registro `healthcheck`, criado pelo `initContainer`). Se o Postgres reiniciar, o Kubernetes reinicia os backends, e o jogo volta em cerca de 2 minutos. Nesse intervalo podem aparecer erros 500 ou 502.
+- **Máquinas lentas:** a `startupProbe` dá até 5 minutos para o backend iniciar antes das outras verificações.
 
 ## Atualização dos componentes
 
